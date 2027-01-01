@@ -46,7 +46,7 @@ def prior(scene):
     x_a = np.concatenate([np.log(atm.CO_PRIOR), scene.ln_h2o_met, scene.T_met,
                           [scene.Ts_met]])
     S_a = np.zeros((N_STATE, N_STATE))
-    S_a[CO, CO] = atm.S_CO
+    S_a[CO, CO] = getattr(scene, "S_co", atm.S_CO)       # real scenes bring their own
     S_a[H2O, H2O] = atm.S_H2O
     S_a[TEMP, TEMP] = atm.temperature_covariance(scene.T_met)
     S_a[TS, TS] = atm.TS_SIGMA ** 2
@@ -61,13 +61,14 @@ def run_model(model, x, secant, jacobian=True):
     return model.run(x[CO], x[H2O], x[TEMP], x[TS], secant, jacobian=jacobian)
 
 
-def retrieve(model, y, scene, x_start=None, max_iter=12, tol=0.1):
+def retrieve(model, y, scene, x_start=None, max_iter=12, tol=0.1, noise=NOISE):
     """Levenberg-Marquardt optimal estimation.
 
     `x_start` is only where the search begins. The prior x_a is never changed,
     so a machine-learning start cannot smuggle extra information into the answer.
     `tol`: stop when the last step was tiny compared with the error bars
     (Rodgers eq. 5.29: step' S_hat^-1 step).
+    `noise`: 1-sigma error of each channel (one number, or one per channel).
     """
     x_a, S_a = prior(scene)
     Sa_inv = np.linalg.inv(S_a)
@@ -77,14 +78,14 @@ def retrieve(model, y, scene, x_start=None, max_iter=12, tol=0.1):
     for it in range(1, max_iter + 1):
         f, K = run_model(model, x, scene.secant)
         r = y - f
-        cost = r @ r / NOISE ** 2 + (x - x_a) @ Sa_inv @ (x - x_a)
+        cost = np.sum((r / noise) ** 2) + (x - x_a) @ Sa_inv @ (x - x_a)
         if cost > best_cost * 1.001:              # step made things worse: be more careful
             gamma = max(8 * gamma, 1.0)
             x_old, r, K = saved
         else:                                     # step helped: accept it
             gamma = gamma / 4 if gamma > 0.1 else 0.0
             best_cost, x_old, saved = cost, x, (x, r, K)
-        KtSe = K.T / NOISE ** 2
+        KtSe = K.T / noise ** 2
         information = KtSe @ K + Sa_inv           # = S_hat^-1
         step = np.linalg.solve(information + gamma * Sa_inv,
                                KtSe @ r - Sa_inv @ (x_old - x_a))
@@ -96,5 +97,5 @@ def retrieve(model, y, scene, x_start=None, max_iter=12, tol=0.1):
     S_hat = np.linalg.inv(information)
     A = S_hat @ KtSe @ K
     leftover = r - K @ step                       # predicted misfit after the last step
-    chi2 = float(leftover @ leftover / NOISE ** 2 / y.size)
+    chi2 = float(np.mean((leftover / noise) ** 2))
     return Result(x, S_hat, A, chi2, it, converged)

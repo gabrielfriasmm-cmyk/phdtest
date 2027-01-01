@@ -62,6 +62,8 @@ class FirstGuess:
         """Compressed spectrum + viewing angle + the weather forecast."""
         extra = np.array([np.concatenate([[s.secant, s.Ts_met], s.T_met, s.ln_h2o_met])
                           for s in scenes])
+        if hasattr(scenes[0], "ps"):                 # real terrain: surface pressure varies
+            extra = np.column_stack([extra, [s.ps for s in scenes]])
         return np.hstack([self.pca.transform(Y / NOISE), extra])
 
     def fit(self, scenes, Y):

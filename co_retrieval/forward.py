@@ -27,12 +27,55 @@ def planck_dT(nu, T):
     return C1 * nu ** 3 * e * C2 * nu / T ** 2 / (e - 1) ** 2
 
 
-def instrument_matrix():
+def instrument_matrix(channels=CHANNELS):
     """Rows are channels: each is a normalised Gaussian over the fine grid."""
     s = 0.5 / 2.3548
-    d = CHANNELS[:, None] - NU_FINE[None, :]
+    d = channels[:, None] - NU_FINE[None, :]
     w = np.exp(-0.5 * (d / s) ** 2) * (np.abs(d) < 1.0)
     return sparse.csr_matrix((w / w.sum(1, keepdims=True)).astype("f4"))
+
+
+def radiative_transfer(tau, dtau_dT, dtau_dlnco, dtau_dlnh2o, T, Ts, emissivity, ils,
+                       jacobian):
+    """Follow the light from the ground to space, then blur it to the instrument.
+
+    tau: optical depth for (gas group, layer, wavenumber). The next three arguments
+    say how the total optical depth reacts to temperature, ln(CO) and ln(H2O)."""
+    n = T.size
+    tr = np.exp(-tau.sum(0))                                     # layer transmittance
+    B = planck(NU_FINE, T[:, None]).astype("f4")
+    Bs = planck(NU_FINE, Ts).astype("f4")
+
+    # Going down: emission by the air that reaches the ground
+    down = np.zeros((n + 1, NU_FINE.size), "f4")                 # down[n] = space = 0
+    for i in range(n - 1, -1, -1):
+        down[i] = down[i + 1] * tr[i] + B[i] * (1 - tr[i])
+    # Going up: surface emission + reflected air emission, then layer by layer
+    up = np.zeros_like(down)
+    up[0] = emissivity * Bs + (1 - emissivity) * down[0]
+    for i in range(n):
+        up[i + 1] = up[i] * tr[i] + B[i] * (1 - tr[i])
+    y = ils @ up[n]
+    if not jacobian:
+        return y
+
+    above = np.ones_like(down)                                   # layer top -> space
+    for i in range(n - 1, -1, -1):
+        above[i] = above[i + 1] * tr[i]
+    below = np.ones_like(down)                                   # layer base -> ground
+    for i in range(n):
+        below[i + 1] = below[i] * tr[i]
+    reflect = (1 - emissivity) * above[0]
+    # Effect of one extra unit of optical depth in each layer
+    d_tau = tr * (above[1:] * (B - up[:-1]) + reflect * below[:-1] * (B - down[1:]))
+    # Effect of making each layer glow a little more
+    d_B = (1 - tr) * (above[1:] + reflect * below[:-1])
+    K = np.empty((ils.shape[0], 3 * n + 1))
+    K[:, :n] = ils @ (d_tau * dtau_dlnco).T
+    K[:, n:2 * n] = ils @ (d_tau * dtau_dlnh2o).T
+    K[:, 2 * n:3 * n] = ils @ (d_tau * dtau_dT + d_B * planck_dT(NU_FINE, T[:, None])).T
+    K[:, -1] = ils @ (emissivity * above[0] * planck_dT(NU_FINE, Ts))
+    return y, K
 
 
 def _table_for_layer(i):
@@ -81,43 +124,9 @@ class ForwardModel:
     def run(self, ln_co, ln_h2o, T, Ts, secant, emissivity=EMISSIVITY, jacobian=False):
         """Return the spectrum, and optionally K = dF/dx for x = [ln CO, ln H2O, T, Ts]."""
         self.calls += 1
-        n = atm.N_LAYERS
         tau, dtau_dT = self._optical_depths(ln_co, ln_h2o, T, secant)
-        tr = np.exp(-tau.sum(0))                                     # layer transmittance
-        B = planck(NU_FINE, T[:, None]).astype("f4")
-        Bs = planck(NU_FINE, Ts).astype("f4")
-
-        # Going down: emission by the air that reaches the ground
-        down = np.zeros((n + 1, NU_FINE.size), "f4")                 # down[n] = space = 0
-        for i in range(n - 1, -1, -1):
-            down[i] = down[i + 1] * tr[i] + B[i] * (1 - tr[i])
-        # Going up: surface emission + reflected air emission, then layer by layer
-        up = np.zeros_like(down)
-        up[0] = emissivity * Bs + (1 - emissivity) * down[0]
-        for i in range(n):
-            up[i + 1] = up[i] * tr[i] + B[i] * (1 - tr[i])
-        y = self.ils @ up[n]
-        if not jacobian:
-            return y
-
-        above = np.ones_like(down)                                   # layer top -> space
-        for i in range(n - 1, -1, -1):
-            above[i] = above[i + 1] * tr[i]
-        below = np.ones_like(down)                                   # layer base -> ground
-        for i in range(n):
-            below[i + 1] = below[i] * tr[i]
-        reflect = (1 - emissivity) * above[0]
-        # Effect of one extra unit of optical depth in each layer
-        d_tau = tr * (above[1:] * (B - up[:-1]) + reflect * below[:-1] * (B - down[1:]))
-        # Effect of making each layer glow a little more
-        d_B = (1 - tr) * (above[1:] + reflect * below[:-1])
-        K = np.empty((CHANNELS.size, 3 * n + 1))
-        K[:, :n] = self.ils @ (d_tau * tau[0]).T
-        K[:, n:2 * n] = self.ils @ (d_tau * tau[1]).T
-        K[:, 2 * n:3 * n] = self.ils @ (d_tau * dtau_dT
-                                        + d_B * planck_dT(NU_FINE, T[:, None])).T
-        K[:, -1] = self.ils @ (emissivity * above[0] * planck_dT(NU_FINE, Ts))
-        return y, K
+        return radiative_transfer(tau, dtau_dT, tau[0], tau[1], T, Ts, emissivity, self.ils,
+                                  jacobian)
 
     def observe(self, scene, rng):
         """Simulated measurement: the true scene plus random instrument noise."""
@@ -126,5 +135,5 @@ class ForwardModel:
         return y + rng.normal(0, NOISE, y.size)
 
 
-def brightness_temperature(y):
-    return C2 * CHANNELS / np.log(1 + C1 * CHANNELS ** 3 / y)
+def brightness_temperature(y, nu=CHANNELS):
+    return C2 * nu / np.log(1 + C1 * nu ** 3 / y)

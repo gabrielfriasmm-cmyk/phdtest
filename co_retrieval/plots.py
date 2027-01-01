@@ -94,3 +94,50 @@ def plumes(factors, bias):
            title="Strong fire plumes: every method reads too low")
     ax.legend(loc="lower left", fontsize=9)
     return fig
+
+
+# ---------- figures for the real-data notebook ----------
+def real_fit(nu, measured, prior_fit, final_fit, noise):
+    fig, (a, b) = plt.subplots(2, 1, figsize=(9, 5), sharex=True, height_ratios=[2, 1])
+    for y, colour, name, marker in ((measured, INK, "Measured by IASI", "o"),
+                                    (prior_fit, ORANGE, "Model, before the retrieval", None),
+                                    (final_fit, BLUE, "Model, after the retrieval", None)):
+        a.plot(nu, brightness_temperature(y, nu), color=colour, label=name, marker=marker, ms=6,
+               ls="none" if marker else "-", zorder=3 if marker else 2)
+    a.set(ylabel="Brightness temperature (K)", title="One real spectrum over the fire region")
+    a.legend(fontsize=9)
+    b.axhspan(-1, 1, color="#eeeeee")
+    b.plot(nu, (measured - prior_fit) / noise, color=ORANGE)
+    b.plot(nu, (measured - final_fit) / noise, color=BLUE)
+    b.set(xlabel="Wavenumber (cm$^{-1}$)", ylabel="Measured - model\n(noise units)")
+    fig.tight_layout()
+    return fig
+
+
+def against_tropomi(tropomi, columns, land):
+    fig, ax = plt.subplots(figsize=(6, 5))
+    for mask, colour, name in ((land > 0.95, ORANGE, "Land"), (land < 0.05, BLUE, "Sea")):
+        ax.plot(tropomi[mask] / 1e18, columns[mask] / 1e18, "o", ms=4, alpha=0.5, mew=0,
+                color=colour, label=name)
+    top = np.nanpercentile(tropomi, 99.5) / 1e18
+    ax.plot([1, top], [1, top], color="#999999", lw=1)
+    ax.text(top * 0.72, top * 0.78, "equal", color=GREY)
+    ax.set(xlabel="TROPOMI CO column (10$^{18}$ cm$^{-2}$)", xlim=(1, top), ylim=(1, top),
+           ylabel="Our IASI hybrid column (10$^{18}$ cm$^{-2}$)",
+           title="Good over the sea, too low over the fires")
+    ax.legend(loc="upper left", markerscale=2)
+    return fig
+
+
+def maps(lat, lon, land, tropomi, columns):
+    from matplotlib.colors import LinearSegmentedColormap
+    ramp = LinearSegmentedColormap.from_list("blues", ["#cce3fd", "#6aabf1", "#2370cd", "#0e3d7e"])
+    fig, axes = plt.subplots(1, 2, figsize=(9.5, 4.6), sharex=True, sharey=True,
+                             layout="constrained")
+    for ax, c, name in zip(axes, (tropomi, columns), ("TROPOMI, afternoon", "Our hybrid on IASI, that night")):
+        im = ax.scatter(lon, lat, c=c / 1e18, s=9, cmap=ramp, vmin=1.5, vmax=6, lw=0)
+        ax.tricontour(lon, lat, land, levels=[0.5], colors="#999999", linewidths=0.8)
+        ax.set(title=name, xlabel="Longitude", aspect="equal")
+    axes[0].set_ylabel("Latitude")
+    fig.colorbar(im, ax=axes, label="CO column (10$^{18}$ cm$^{-2}$)", extend="both", shrink=0.8)
+    return fig
