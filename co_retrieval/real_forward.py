@@ -112,6 +112,7 @@ class Column:
 
     def __init__(self, model, surface_pressure):
         self.model = model
+        self.channels = model.channels
         self.air = layer_air(surface_pressure)
 
     def run(self, ln_co, ln_h2o, T, Ts, secant, emissivity=EMISSIVITY, jacobian=False):

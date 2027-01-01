@@ -52,3 +52,45 @@ def test_real_spectra_are_fitted_to_the_noise(setup):
     chi2 = [oe.retrieve(model.over(s.ps), y, s).chi2
             for s, y in zip(scenes[::100], data["radiance"][::100])]
     assert np.mean(chi2) < 1.0
+
+
+def test_two_beliefs_tell_smoke_from_normal_air(setup):
+    """On simulated scenes with known truth: spot smoke, and do no harm without it."""
+    from co_retrieval import two_beliefs as tb
+    data, scenes, model = setup
+    rng = np.random.default_rng(3)
+    p, gain = {"normal": [], "smoke": []}, []
+    for s in scenes[:400:10]:
+        here = model.over(s.ps)
+        for kind in p:
+            if kind == "smoke":
+                ln_co = tb.smoke_prior()[0] + 0.5 * (atm.P > 500)
+            else:
+                ln_co = rng.multivariate_normal(np.log(atm.CO_PRIOR), real_data.S_CO_REAL)
+            y = here.run(ln_co, s.ln_h2o_met, s.T_met, s.Ts_met, s.secant)
+            y = y + rng.normal(0, 2e-5, y.size)
+            r = tb.retrieve_two(here, y, s)
+            assert r.converged
+            p[kind].append(r.p_smoke)
+            if kind == "smoke":
+                true = here.co_column(ln_co)
+                one = oe.retrieve(here, y, s)
+                gain.append(abs(here.co_column(one.x[oe.CO]) - true)
+                            - abs(here.co_column(r.x[oe.CO]) - true))
+    assert np.mean(p["smoke"]) > 0.5 and np.mean(p["normal"]) < 0.1
+    assert np.mean(gain) > 0
+
+
+def test_emissivity_tilt_signal_matches_the_model(setup):
+    from co_retrieval import two_beliefs as tb
+    data, scenes, model = setup
+    s = scenes[0]
+    here = model.over(s.ps)
+    x, _ = oe.prior(s)
+    _, K = oe.run_model(here, x, s.secant)
+    nu = here.channels
+    position = (nu - nu.mean()) / (np.ptp(nu) / 2)
+    up, down = (here.run(x[:20], x[20:40], x[40:60], x[60], s.secant, emissivity=e)
+                for e in (0.985, 0.965))
+    direct = (up - down) / 0.02 * tb.TILT_SIGMA * position
+    assert np.allclose(tb.tilt_signal(nu, K, x[60]), direct, atol=0.25 * np.abs(direct).max())

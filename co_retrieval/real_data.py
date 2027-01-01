@@ -1,7 +1,8 @@
 """Real IASI spectra, the weather that goes with them, and training scenes.
 
-The file sample/amazon_2024-09-05.npz was made by tools/build_sample.py. It holds
-2000 cloud-screened night spectra over South America (around 01 UTC, 5 September 2024).
+sample/amazon_2024-09-05.npz (made by tools/build_sample.py) holds 2000 cloud-screened
+night spectra over South America, around 01 UTC on 5 September 2024. The day_*.npz files
+(made by tools/build_days.py) each hold 2500 from around the world on one day of 2026.
 """
 import pathlib
 from concurrent.futures import ProcessPoolExecutor
@@ -14,8 +15,9 @@ from .forward import NOISE
 from .hybrid import hybrid_retrieve
 from .oe import retrieve
 from .real_forward import RealForward
+from .two_beliefs import draw_ln_co, hybrid_two, retrieve_two
 
-SAMPLE = pathlib.Path(__file__).resolve().parent.parent / "sample" / "amazon_2024-09-05.npz"
+SAMPLES = pathlib.Path(__file__).resolve().parent.parent / "sample"
 
 # A wider prior than before, because smoke can raise CO several times over near the
 # ground: 70 % at the surface, 50 % at 800 hPa and 30 % above 600 hPa. SOFRID uses
@@ -42,10 +44,13 @@ class RealScene:
         self.S_co = S_CO_REAL
 
 
-def load():
+def load(name="amazon_2024-09-05", every=1):
     """Return (data dictionary, list of scenes). Spectra are in data["radiance"]."""
-    with np.load(SAMPLE) as f:
+    with np.load(SAMPLES / f"{name}.npz") as f:
         d = {k: np.asarray(f[k], float) for k in f.files}
+    for k in d:                                     # keep every n-th spectrum
+        if k != "channels" and not k.startswith("train_"):
+            d[k] = d[k][::every]
     scenes = [RealScene(q, T, Ts, ps, 1 / np.cos(np.radians(v))) for q, T, Ts, ps, v in
               zip(d["ln_h2o"], d["T"], d["Ts"], d["ps"], d["vza"])]
     return d, scenes
@@ -69,12 +74,12 @@ def _model(channels):
 
 # ---------- training scenes: real weather from elsewhere + invented CO ----------
 def _simulate(job):
-    channels, met, seed = job
+    channels, met, seed, smoke = job
     rng, model, out = np.random.default_rng(seed), _model(channels), []
     zero = np.zeros(atm.N_LAYERS)
     for q, T, Ts, ps in met:
         s = RealScene(q, T, Ts, ps, 1 / np.cos(np.radians(rng.uniform(0, 35))))
-        s.ln_co = rng.multivariate_normal(np.log(atm.CO_PRIOR), S_CO_REAL)
+        s.ln_co = draw_ln_co(rng, S_CO_REAL, smoke)
         s.ln_h2o = q + rng.multivariate_normal(zero, atm.S_H2O)
         s.T = T + rng.multivariate_normal(zero, atm.temperature_covariance(T))
         s.Ts = Ts + rng.normal(0, atm.TS_SIGMA)
@@ -84,8 +89,9 @@ def _simulate(job):
     return out
 
 
-def simulate_training(data, n, seed=1):
-    """n scenes using weather profiles from OUTSIDE the region we test on."""
+def simulate_training(data, n, seed=1, smoke=0.0):
+    """n scenes using weather profiles from OUTSIDE the region we test on.
+    `smoke` is the share of scenes drawn from the smoke prior."""
     rng = np.random.default_rng(seed)
     usable = np.where(data["train_ps"] > 700)[0]
     met = [(data["train_ln_h2o"][i], data["train_T"][i], data["train_Ts"][i],
@@ -93,34 +99,39 @@ def simulate_training(data, n, seed=1):
     blocks = np.array_split(np.arange(n), 40)
     seeds = np.random.SeedSequence(seed).spawn(40)
     _model(data["channels"])                            # build the table once if needed
-    out = _run_parallel(_simulate, [(data["channels"], [met[i] for i in b], s)
+    out = _run_parallel(_simulate, [(data["channels"], [met[i] for i in b], s, smoke)
                                     for b, s in zip(blocks, seeds)])
     return [s for s, _ in out], np.array([y for _, y in out])
 
 
 # ---------- run a retrieval on many spectra ----------
 def _retrieve(job):
-    channels, scenes, Y, guesses, familiar = job
+    channels, scenes, Y, guesses, familiar, two = job
     model, out = _model(channels), []
     for i, (s, y) in enumerate(zip(scenes, Y)):
         here = model.over(s.ps)
         if guesses is None:
-            r, route = retrieve(here, y, s), "full"
+            r = (retrieve_two if two else retrieve)(here, y, s)
+            r.route = "full"
+        elif two:
+            r = hybrid_two(here, y, s, guesses[i], familiar[i])
         else:
             h = hybrid_retrieve(here, y, s, guesses[i], familiar[i])
-            r, route = h.result, h.route
+            r = h.result
+            r.route = h.route
         r.real_column = here.co_column(r.x[:atm.N_LAYERS])
-        r.residual = (y - here.run(*np.split(r.x[:-1], 3), r.x[-1], s.secant)) / NOISE
-        r.route = route
+        r.residual = (y - here.run(*np.split(r.x[:-1], 3), r.x[-1], s.secant)
+                      - (r.tilt if two else 0)) / NOISE
         out.append(r)
     return out
 
 
-def retrieve_many(data, scenes, guesses=None, familiar=None):
-    """Full optimal estimation, or the hybrid when first guesses are given."""
+def retrieve_many(data, scenes, guesses=None, familiar=None, two=False):
+    """Full optimal estimation, or the hybrid when first guesses are given.
+    two=True uses both beliefs, "normal air" and "smoke" (see two_beliefs.py)."""
     _model(data["channels"])
     jobs = [(data["channels"], [scenes[i] for i in b], data["radiance"][b],
              None if guesses is None else guesses[b],
-             None if guesses is None else familiar[b])
+             None if guesses is None else familiar[b], two)
             for b in np.array_split(np.arange(len(scenes)), 40)]
     return _run_parallel(_retrieve, jobs)

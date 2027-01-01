@@ -141,3 +141,36 @@ def maps(lat, lon, land, tropomi, columns):
     axes[0].set_ylabel("Latitude")
     fig.colorbar(im, ax=axes, label="CO column (10$^{18}$ cm$^{-2}$)", extend="both", shrink=0.8)
     return fig
+
+
+# ---------- figures for the improvement notebook ----------
+def two_priors(smoke_mean, smoke_cov, normal_cov):
+    fig, ax = plt.subplots(figsize=(5.5, 4))
+    for mean, cov, colour, name in ((np.log(atm.CO_PRIOR), normal_cov, BLUE, "Normal air"),
+                                    (smoke_mean, smoke_cov, ORANGE, "Smoke")):
+        sd = np.sqrt(np.diag(cov))
+        ax.fill_betweenx(atm.P, 1e9 * np.exp(mean - sd), 1e9 * np.exp(mean + sd), color=colour,
+                         alpha=0.18, lw=0)
+        ax.plot(1e9 * np.exp(mean), atm.P, color=colour, label=name)
+    _pressure_axis(ax)
+    ax.set(xlabel="CO (ppb)", title="Two beliefs before looking (bands: 1 sigma)")
+    ax.legend()
+    return fig
+
+
+def by_strength(edges, tropomi, methods):
+    """Median ratio to TROPOMI, in bins of TROPOMI column."""
+    fig, ax = plt.subplots(figsize=(7.5, 3.8))
+    for (name, c), colour in zip(methods.items(), (GREY, BLUE, ORANGE)):
+        x, r = [], []
+        for a, b in zip(edges, edges[1:]):
+            k = (tropomi >= a) & (tropomi < b) & np.isfinite(c)
+            if k.sum() >= 15:
+                x.append(np.median(tropomi[k]) / 1e18)
+                r.append(np.median(c[k] / tropomi[k]))
+        ax.plot(x, r, color=colour, marker="o", ms=8, mec="white", label=name)
+    ax.axhline(1, color="#bbbbbb", lw=1)
+    ax.set(xlabel="TROPOMI CO column (10$^{18}$ cm$^{-2}$)", ylabel="Column / TROPOMI",
+           ylim=(0.4, 1.15))
+    ax.legend(loc="lower left", fontsize=9)
+    return fig

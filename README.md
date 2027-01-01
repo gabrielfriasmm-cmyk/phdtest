@@ -6,6 +6,7 @@ Turns an infrared satellite spectrum (IASI, 2143 to 2181 cm⁻¹) into a carbon 
 
 1. [Part 1: build it](notebooks/hybrid_co_retrieval.ipynb), on simulated spectra
 2. [Part 2: real IASI spectra](notebooks/real_iasi_spectra.ipynb), over the September 2024 Amazon fires
+3. [Part 3: find the faults and fix them](notebooks/improving_the_retrieval.ipynb), tested worldwide on four days of 2026
 
 > **Part 1 uses simulated data.** The absorption lines are real (HITRAN2020). The atmospheres and "measurements" are invented, and the same physics makes and inverts them. The scores are therefore optimistic and say nothing yet about real IASI data.
 
@@ -19,17 +20,19 @@ spectrum ──> neural network ──> first guess ──> one physics step ─
 
 The network only chooses where the search starts. The prior never changes, so the spectrum is not counted twice.
 
-## Results on 2000 real IASI spectra
+## Results on real IASI spectra
 
-One night, 18 channels, compared with TROPOMI from the afternoon before.
+Night-time, cloud-screened, 18 channels, compared with TROPOMI. Values are the median column divided by TROPOMI's, from the latest version (two priors, emissivity tilt).
 
-| | Gap to full OE, in error bars (typical / 95 %) | Column / TROPOMI, sea | Column / TROPOMI, land |
+| Day | Sea | Land | Correlation |
 |---|---|---|---|
-| Network alone | 0.30 / 0.84 | 0.99 | 0.59 |
-| **Hybrid** | **0.04 / 0.49** | **1.01** | **0.63** |
-| Full OE | reference | 1.01 | 0.66 |
+| 8 January 2026, worldwide | 1.00 | 1.00 | 0.88 |
+| 8 April 2026, worldwide | 0.98 | 0.95 | 0.90 |
+| 8 July 2026, worldwide | 1.00 | 0.95 | 0.82 |
+| 8 October 2026, worldwide | 1.00 | 0.96 | 0.95 |
+| 5 September 2024, Amazon fires | 1.02 | 0.75 | 0.86 |
 
-The spectra are fitted to within the noise. Over heavy smoke the columns are about 40 % too low. Most of that is expected, because thermal infrared sees little of the air near the ground. This is a learning project, not a validated product.
+**Main weakness:** the heaviest Amazon smoke reads about a third too low (41 % before Part 3). NOAA's operational infrared retrieval, NUCAPS, also reads low over smoke. The hybrid stays within about 0.2 error bars of the full method for 95 % of spectra. This is a learning project, not a validated product.
 
 ## Results on 500 simulated scenes
 
@@ -62,7 +65,8 @@ The first run downloads about 90 MB of line data and builds a table, which takes
 5. `co_retrieval/ml.py`: PCA and the neural network
 6. `co_retrieval/hybrid.py`: the two together
 7. `co_retrieval/real_forward.py` and `real_data.py`: what changes for real spectra
+8. `co_retrieval/two_beliefs.py`: "normal air" and "smoke" priors, and the emissivity tilt
 
 ## Data sources
 
-`sample/amazon_2024-09-05.npz` is rebuilt by `tools/build_sample.py` from: IASI spectra in the [NOAA-NASA Joint Archive](https://psl.noaa.gov/data/nnja_obs/) (Frolov et al., 2026, [doi:10.1175/BAMS-D-25-0157.1](https://doi.org/10.1175/BAMS-D-25-0157.1), CC BY 4.0, subset extracted here), the NOAA GDAS analysis, and TROPOMI CO (contains modified Copernicus Sentinel data, 2024). HITRAN2020 line data and the MT_CKD water vapour continuum (AER) are downloaded at run time.
+`sample/amazon_2024-09-05.npz` is rebuilt by `tools/build_sample.py` from: IASI spectra in the [NOAA-NASA Joint Archive](https://psl.noaa.gov/data/nnja_obs/) (Frolov et al., 2026, [doi:10.1175/BAMS-D-25-0157.1](https://doi.org/10.1175/BAMS-D-25-0157.1), CC BY 4.0, subset extracted here), the NOAA GDAS analysis, and TROPOMI CO (contains modified Copernicus Sentinel data, 2024 to 2026). The `day_*.npz` files come from `tools/build_days.py`, which adds NOAA's NUCAPS product from [NOAA open data](https://registry.opendata.aws/noaa-jpss/). HITRAN2020 line data and the MT_CKD water vapour continuum (AER) are downloaded at run time.
