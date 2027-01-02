@@ -30,9 +30,11 @@ class Result:
     def column(self):
         return atm.co_column(self.x[CO])
 
+    air = None                       # air per layer, when the ground is not at 1000 hPa
+
     @property
     def column_error(self):
-        g = np.exp(self.x[CO]) * atm.AIR              # d(column)/d(ln CO)
+        g = np.exp(self.x[CO]) * (atm.AIR if self.air is None else self.air)              # d(column)/d(ln CO)
         return float(np.sqrt(g @ self.S_hat[CO, CO] @ g))
 
     @property

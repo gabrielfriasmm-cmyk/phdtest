@@ -123,6 +123,7 @@ def _retrieve(job):
             h = hybrid_retrieve(here, y, s, guesses[i], familiar[i])
             r = h.result
             r.route = h.route
+        r.air = here.air
         r.real_column = here.co_column(r.x[:atm.N_LAYERS])
         r.residual = (y - here.run(*np.split(r.x[:-1], 3), r.x[-1], s.secant)
                       - (r.tilt if two else 0)) / NOISE
