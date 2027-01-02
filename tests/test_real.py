@@ -94,3 +94,21 @@ def test_emissivity_tilt_signal_matches_the_model(setup):
                 for e in (0.985, 0.965))
     direct = (up - down) / 0.02 * tb.TILT_SIGMA * position
     assert np.allclose(tb.tilt_signal(nu, K, x[60]), direct, atol=0.25 * np.abs(direct).max())
+
+
+def test_sunlight_is_reflected_and_its_jacobian_is_right(setup):
+    data, scenes, model = setup
+    s = scenes[0]
+    x, _ = oe.prior(s)
+    night, low, high = (oe.run_model(model.over(s.ps, a), x, s.secant, jacobian=False)
+                        for a in (None, 70.0, 20.0))
+    assert (low > night).all() and (high > low).all()
+    assert (high - night).max() < 10 * 2e-5                  # a small term, a few times the noise
+    here = model.over(s.ps, 40.0)
+    _, K = oe.run_model(here, x, s.secant)
+    for i in (5, 23, 45, 60):                                # CO, water, air and ground temperature
+        e = np.zeros(x.size)
+        e[i] = 0.05 if i < 40 else 0.5
+        up, down = (oe.run_model(here, x + q, s.secant, jacobian=False) for q in (e, -e))
+        slope = (up - down) / (2 * e[i])
+        assert np.allclose(K[:, i], slope, atol=0.02 * np.abs(slope).max())

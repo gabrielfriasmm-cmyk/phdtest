@@ -174,3 +174,18 @@ def by_strength(edges, tropomi, methods):
            ylim=(0.4, 1.15))
     ax.legend(loc="lower left", fontsize=9)
     return fig
+
+
+def day_and_night(sensitivity):
+    """How much of extra CO in each layer shows up in the retrieved column.
+    sensitivity: {label: array with one value per layer}"""
+    fig, ax = plt.subplots(figsize=(5.6, 4))
+    for (name, a), color in zip(sensitivity.items(), (ORANGE, BLUE)):
+        ax.plot(a, atm.P, color=color, marker="o", ms=4, label=name)
+    ax.axvline(1, color="#999999", lw=1, ls="--")
+    ax.axvline(0, color="#999999", lw=1)
+    _pressure_axis(ax)
+    ax.set(xlabel="Share of extra CO that the retrieval reports",
+           title="Smoke scenes: 1 is perfect, 0 is blind")
+    ax.legend(loc="upper left", bbox_to_anchor=(0, -0.15), ncol=2)
+    return fig

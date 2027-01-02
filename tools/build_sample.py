@@ -28,6 +28,7 @@ IASI = ("https://noaa-reanalyses-pds.s3.amazonaws.com/observations/reanalysis/ia
 GDAS = "https://noaa-gfs-bdp-pds.s3.amazonaws.com/gdas.20240905/00/atmos/gdas.t00z.pgrb2.1p00."
 S5P = "https://meeo-s5p.s3.amazonaws.com/"
 BOX = (-35, 5, -80, -30)                 # south, north, west, east
+SUN = (95, 180)                          # solar zenith angle: night only
 COLUMNS = ["lat", "lon", "vza", "sza", "said", "day", "hour", "minute", "qflag"]
 
 
@@ -42,7 +43,7 @@ def fetch(url, path):
 def wanted(h):
     s, n, w, e = BOX
     return ((h["lat"] > s) & (h["lat"] < n) & (h["lon"] > w) & (h["lon"] < e)
-            & (h["sza"] > 95))                                            # night only
+            & (h["sza"] > SUN[0]) & (h["sza"] < SUN[1]))
 
 
 def read_part(job):

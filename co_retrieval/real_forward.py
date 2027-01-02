@@ -13,7 +13,7 @@ import numpy as np
 from scipy.io import netcdf_file
 
 from . import atmosphere as atm
-from .forward import C2, NU_FINE, instrument_matrix, radiative_transfer
+from .forward import C2, NU_FINE, instrument_matrix, planck, radiative_transfer
 from .spectroscopy import DATA, GASES, cross_section, read_lines
 
 T_GRID = np.arange(170.0, 341.0, 10.0)
@@ -23,6 +23,9 @@ AIR_TOP = atm.AIR[0] * 50.0 / (atm.P_EDGE[0] - atm.P_EDGE[1])
 CO_TOP, H2O_TOP, O3_TOP = 20e-9, 4.5e-6, 5e-6      # fixed mixing ratios up there
 CO2_2024, N2O_2024 = 423e-6, 338e-9
 EMISSIVITY = 0.975
+# The Sun seen from Earth near 4.6 um: a 5700 K glow filling 6.8e-5 steradian. Its own
+# narrow absorption lines are ignored (a few per cent of an already small term).
+SUN_T, SUN_SOLID_ANGLE = 5700.0, 6.8e-5
 
 MTCKD_URL = ("https://raw.githubusercontent.com/AER-RC/MT_CKD_H2O/"
              "3e043b491a996a9679c65a45a57a3ec4317e9e79/data/absco-ref_wv-mt-ckd.nc")
@@ -94,9 +97,10 @@ class RealForward:
         self.channels = np.asarray(channels, float)
         self.ils = instrument_matrix(self.channels)
 
-    def over(self, surface_pressure):
-        """The same model standing on ground at this pressure (hPa)."""
-        return Column(self, surface_pressure)
+    def over(self, surface_pressure, sza=None):
+        """The same model standing on ground at this pressure (hPa).
+        sza: angle of the Sun from straight up, in degrees. Leave it out at night."""
+        return Column(self, surface_pressure, sza)
 
 
 def layer_air(surface_pressure):
@@ -110,7 +114,8 @@ def layer_air(surface_pressure):
 class Column:
     """Has the same run() as ForwardModel, so oe.retrieve works on it unchanged."""
 
-    def __init__(self, model, surface_pressure):
+    def __init__(self, model, surface_pressure, sza=None):
+        self.cos_sun = None if sza is None or sza >= 90 else np.cos(np.radians(sza))
         self.model = model
         self.channels = model.channels
         self.air = layer_air(surface_pressure)
@@ -129,8 +134,12 @@ class Column:
         amount = np.stack([co * air, h2o * air, air, h2o ** 2 * air])[:, :, None].astype("f4")
         tau = ((1 - w) * lo + w * hi) * amount
         dtau_dT = ((hi - lo) / 10.0 * amount).sum(0)
+        sun, sun_path = None, 1.0
+        if self.cos_sun is not None:
+            sun = planck(NU_FINE, SUN_T) * SUN_SOLID_ANGLE / np.pi * self.cos_sun
+            sun_path = 1 / self.cos_sun / secant
         out = radiative_transfer(tau, dtau_dT, tau[0], tau[1] + 2 * tau[3], T, Ts, emissivity,
-                                 self.model.ils, jacobian)
+                                 self.model.ils, jacobian, sun, sun_path)
         if not jacobian:
             return out
         y, K = out                                     # drop the fixed top layer from K

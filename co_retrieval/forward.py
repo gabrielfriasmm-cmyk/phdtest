@@ -36,11 +36,13 @@ def instrument_matrix(channels=CHANNELS):
 
 
 def radiative_transfer(tau, dtau_dT, dtau_dlnco, dtau_dlnh2o, T, Ts, emissivity, ils,
-                       jacobian):
+                       jacobian, sun=None, sun_path=1.0):
     """Follow the light from the ground to space, then blur it to the instrument.
 
     tau: optical depth for (gas group, layer, wavenumber). The next three arguments
-    say how the total optical depth reacts to temperature, ln(CO) and ln(H2O)."""
+    say how the total optical depth reacts to temperature, ln(CO) and ln(H2O).
+    sun: sunlight reaching the top of the air, as the radiance a perfectly white ground
+    would reflect (None at night). sun_path: its slant path divided by the satellite's."""
     n = T.size
     tr = np.exp(-tau.sum(0))                                     # layer transmittance
     B = planck(NU_FINE, T[:, None]).astype("f4")
@@ -53,6 +55,9 @@ def radiative_transfer(tau, dtau_dT, dtau_dlnco, dtau_dlnh2o, T, Ts, emissivity,
     # Going up: surface emission + reflected air emission, then layer by layer
     up = np.zeros_like(down)
     up[0] = emissivity * Bs + (1 - emissivity) * down[0]
+    if sun is not None:                                          # sunlight crosses the air twice
+        sunlight = ((1 - emissivity) * sun * np.exp(-tau.sum((0, 1)) * sun_path)).astype("f4")
+        up[0] += sunlight
     for i in range(n):
         up[i + 1] = up[i] * tr[i] + B[i] * (1 - tr[i])
     y = ils @ up[n]
@@ -68,6 +73,8 @@ def radiative_transfer(tau, dtau_dT, dtau_dlnco, dtau_dlnh2o, T, Ts, emissivity,
     reflect = (1 - emissivity) * above[0]
     # Effect of one extra unit of optical depth in each layer
     d_tau = tr * (above[1:] * (B - up[:-1]) + reflect * below[:-1] * (B - down[1:]))
+    if sun is not None:                                          # more air on the way down
+        d_tau = d_tau - sun_path * sunlight * above[0]
     # Effect of making each layer glow a little more
     d_B = (1 - tr) * (above[1:] + reflect * below[:-1])
     K = np.empty((ils.shape[0], 3 * n + 1))

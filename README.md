@@ -2,11 +2,12 @@
 
 Turns an infrared satellite spectrum (IASI, 2143 to 2181 cm⁻¹) into a carbon monoxide profile, using optimal estimation and a neural network together.
 
-**Start here.** Both notebooks explain every step in plain language, and GitHub shows them with all their figures, so you can read them without installing anything.
+**Start here.** The notebooks explain every step in plain language, and GitHub shows them with all their figures, so you can read them without installing anything.
 
 1. [Part 1: build it](notebooks/hybrid_co_retrieval.ipynb), on simulated spectra
 2. [Part 2: real IASI spectra](notebooks/real_iasi_spectra.ipynb), over the September 2024 Amazon fires
 3. [Part 3: find the faults and fix them](notebooks/improving_the_retrieval.ipynb), tested worldwide on four days of 2026
+4. [Part 4: look by day](notebooks/day_and_night.ipynb), where heavy Amazon smoke stops reading low
 
 > **Part 1 uses simulated data.** The absorption lines are real (HITRAN2020). The atmospheres and "measurements" are invented, and the same physics makes and inverts them. The scores are therefore optimistic and say nothing yet about real IASI data.
 
@@ -32,7 +33,7 @@ Night-time, cloud-screened, 18 channels, compared with TROPOMI. Values are the m
 | 8 October 2026, worldwide | 1.00 | 0.96 | 0.95 |
 | 5 September 2024, Amazon fires | 1.02 | 0.75 | 0.86 |
 
-**Main weakness:** the heaviest Amazon smoke reads about a third too low (41 % before Part 3). Over 1,200 smoky scenes near Indonesia in October 2026 it reads 8 % too low, where NOAA's operational infrared retrieval, NUCAPS, reads 29 % too low. Simulations suggest that cold night-time ground explains part of the Amazon gap. The hybrid stays within about 0.2 error bars of the full method for 95 % of spectra. This is a learning project, not a validated product.
+**Main weakness:** at night, heavy Amazon smoke reads about a third too low (41 % before Part 3). In the morning, with warm ground, it reads within about 5 % of TROPOMI (two dates in September 2024). Over 1,200 smoky scenes near Indonesia in October 2026 it reads 8 % too low, where NOAA's operational infrared retrieval, NUCAPS, reads 29 % too low. Cold night-time ground makes the lowest layers invisible or even reverses their signal. The hybrid stays within about 0.2 error bars of the full method for 95 % of spectra. This is a learning project, not a validated product.
 
 ## Results on 500 simulated scenes
 
@@ -69,4 +70,4 @@ The first run downloads about 90 MB of line data and builds a table, which takes
 
 ## Data sources
 
-`sample/amazon_2024-09-05.npz` is rebuilt by `tools/build_sample.py` from: IASI spectra in the [NOAA-NASA Joint Archive](https://psl.noaa.gov/data/nnja_obs/) (Frolov et al., 2026, [doi:10.1175/BAMS-D-25-0157.1](https://doi.org/10.1175/BAMS-D-25-0157.1), CC BY 4.0, subset extracted here), the NOAA GDAS analysis, and TROPOMI CO (contains modified Copernicus Sentinel data, 2024 to 2026). The `day_*.npz` files and `smoke_202610.npz` (a random 1,200 scenes with TROPOMI above 4e18 and a NUCAPS match, from four days run with `--smoke`) come from `tools/build_days.py`, which adds NOAA's NUCAPS product from [NOAA open data](https://registry.opendata.aws/noaa-jpss/). HITRAN2020 line data and the MT_CKD water vapour continuum (AER) are downloaded at run time.
+`sample/amazon_2024-09-05.npz` is rebuilt by `tools/build_sample.py` from: IASI spectra in the [NOAA-NASA Joint Archive](https://psl.noaa.gov/data/nnja_obs/) (Frolov et al., 2026, [doi:10.1175/BAMS-D-25-0157.1](https://doi.org/10.1175/BAMS-D-25-0157.1), CC BY 4.0, subset extracted here), the NOAA GDAS analysis, and TROPOMI CO (contains modified Copernicus Sentinel data, 2024 to 2026). The `day_*.npz` files and `smoke_202610.npz` (a random 1,200 scenes with TROPOMI above 4e18 and a NUCAPS match, from four days run with `--smoke`) come from `tools/build_days.py`, which adds NOAA's NUCAPS product from [NOAA open data](https://registry.opendata.aws/noaa-jpss/). The `amazon_day_*` and `amazon_night_*` files come from `tools/build_amazon_pair.py`. HITRAN2020 line data and the MT_CKD water vapour continuum (AER) are downloaded at run time.

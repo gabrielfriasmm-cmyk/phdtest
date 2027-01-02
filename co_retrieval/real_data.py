@@ -39,6 +39,7 @@ class RealScene:
     T: np.ndarray = None
     Ts: float = None
     S_co: np.ndarray = None
+    sza: float = None               # Sun's angle from straight up; None at night
 
     def __post_init__(self):
         self.S_co = S_CO_REAL
@@ -53,6 +54,8 @@ def load(name="amazon_2024-09-05", every=1):
             d[k] = d[k][::every]
     scenes = [RealScene(q, T, Ts, ps, 1 / np.cos(np.radians(v))) for q, T, Ts, ps, v in
               zip(d["ln_h2o"], d["T"], d["Ts"], d["ps"], d["vza"])]
+    for s, angle in zip(scenes, d.get("sza", [])):
+        s.sza = angle if angle < 90 else None
     return d, scenes
 
 
@@ -109,7 +112,7 @@ def _retrieve(job):
     channels, scenes, Y, guesses, familiar, two = job
     model, out = _model(channels), []
     for i, (s, y) in enumerate(zip(scenes, Y)):
-        here = model.over(s.ps)
+        here = model.over(s.ps, s.sza)
         if guesses is None:
             r = (retrieve_two if two else retrieve)(here, y, s)
             r.route = "full"
