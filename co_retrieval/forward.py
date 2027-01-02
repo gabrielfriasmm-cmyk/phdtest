@@ -27,9 +27,9 @@ def planck_dT(nu, T):
     return C1 * nu ** 3 * e * C2 * nu / T ** 2 / (e - 1) ** 2
 
 
-def instrument_matrix(channels=CHANNELS):
+def instrument_matrix(channels=CHANNELS, fwhm=0.5):
     """Rows are channels: each is a normalised Gaussian over the fine grid."""
-    s = 0.5 / 2.3548
+    s = fwhm / 2.3548
     d = channels[:, None] - NU_FINE[None, :]
     w = np.exp(-0.5 * (d / s) ** 2) * (np.abs(d) < 1.0)
     return sparse.csr_matrix((w / w.sum(1, keepdims=True)).astype("f4"))

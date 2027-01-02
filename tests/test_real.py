@@ -4,7 +4,7 @@ import pytest
 
 from co_retrieval import atmosphere as atm
 from co_retrieval import oe, real_data
-from co_retrieval.forward import planck
+from co_retrieval.forward import brightness_temperature, planck
 from co_retrieval.real_forward import AIR_TOP, RealForward, layer_air
 
 
@@ -112,3 +112,22 @@ def test_sunlight_is_reflected_and_its_jacobian_is_right(setup):
         up, down = (oe.run_model(here, x + q, s.secant, jacobian=False) for q in (e, -e))
         slope = (up - down) / (2 * e[i])
         assert np.allclose(K[:, i], slope, atol=0.02 * np.abs(slope).max())
+
+
+def test_mistakes_made_on_purpose_do_what_they_say(setup):
+    from co_retrieval import error_budget as eb
+    data, scenes, model = setup
+    s = scenes[0]
+    x, _ = oe.prior(s)
+    run = lambda m: m.over(s.ps).run(*np.split(x[:-1], 3), x[-1], s.secant)
+    y = run(model)
+    assert np.allclose(run(eb.WrongModel(model)), y)
+    for source in eb.SOURCES:
+        if source.key != "offset":
+            assert np.abs(run(eb.WrongModel(model, **{source.key: source.amount})) - y).max() > 0, source
+    # Lines 3 % too strong need about 3 % less CO to give the same spectrum
+    wrong = eb.WrongModel(model, strength=0.03).over(s.ps)
+    same = wrong.run(x[:20] - np.log(1.03), *np.split(x[20:-1], 2), x[-1], s.secant)
+    assert np.abs(same - y).max() < 0.1 * 2e-5
+    warmer = brightness_temperature(eb.add_offset(model.channels, y, 0.2), model.channels)
+    assert np.allclose(warmer - brightness_temperature(y, model.channels), 0.2, atol=0.01)

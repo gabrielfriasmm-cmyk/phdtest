@@ -8,6 +8,7 @@ Turns an infrared satellite spectrum (IASI, 2143 to 2181 cm⁻¹) into a carbon 
 2. [Part 2: real IASI spectra](notebooks/real_iasi_spectra.ipynb), over the September 2024 Amazon fires
 3. [Part 3: find the faults and fix them](notebooks/improving_the_retrieval.ipynb), tested worldwide on four days of 2026
 4. [Part 4: look by day](notebooks/day_and_night.ipynb), where heavy Amazon smoke stops reading low
+5. [Part 5: how wrong can we be?](notebooks/error_budget.ipynb), a full error budget
 
 > **Part 1 uses simulated data.** The absorption lines are real (HITRAN2020). The atmospheres and "measurements" are invented, and the same physics makes and inverts them. The scores are therefore optimistic and say nothing yet about real IASI data.
 
@@ -33,7 +34,7 @@ Night-time, cloud-screened, 18 channels, compared with TROPOMI. Values are the m
 | 8 October 2026, worldwide | 1.00 | 0.96 | 0.95 |
 | 5 September 2024, Amazon fires | 1.02 | 0.75 | 0.86 |
 
-**Main weakness:** at night, heavy Amazon smoke reads about a third too low (41 % before Part 3). In the morning, with warm ground, it reads within about 5 % of TROPOMI (two dates in September 2024). Over 1,200 smoky scenes near Indonesia in October 2026 it reads 8 % too low, where NOAA's operational infrared retrieval, NUCAPS, reads 29 % too low. Cold night-time ground makes the lowest layers invisible or even reverses their signal. The hybrid stays within about 0.2 error bars of the full method for 95 % of spectra. This is a learning project, not a validated product.
+**Main weakness:** at night, heavy Amazon smoke reads about a third too low (41 % before Part 3). In the morning, with warm ground, it reads within about 5 % of TROPOMI (two dates in September 2024). Over 1,200 smoky scenes near Indonesia in October 2026 it reads 8 % too low, where NOAA's operational infrared retrieval, NUCAPS, reads 29 % too low. Cold night-time ground makes the lowest layers invisible or even reverses their signal. **Error budget:** about 11 to 14 % for one spectrum and 22 % in night-time smoke. Averages cannot be trusted to better than about 5 %, mainly because of CO line widths and strengths. The hybrid stays within about 0.2 error bars of the full method for 95 % of spectra. This is a learning project, not a validated product.
 
 ## Results on 500 simulated scenes
 
@@ -67,6 +68,7 @@ The first run downloads about 90 MB of line data and builds a table, which takes
 6. `co_retrieval/hybrid.py`: the two together
 7. `co_retrieval/real_forward.py` and `real_data.py`: what changes for real spectra
 8. `co_retrieval/two_beliefs.py`: "normal air" and "smoke" priors, and the emissivity tilt
+9. `co_retrieval/error_budget.py`: mistakes made on purpose, to see what they do
 
 ## Data sources
 

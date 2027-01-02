@@ -189,3 +189,20 @@ def day_and_night(sensitivity):
            title="Smoke scenes: 1 is perfect, 0 is blind")
     ax.legend(loc="upper left", bbox_to_anchor=(0, -0.15), ncol=2)
     return fig
+
+
+def causes(labels, sizes):
+    """sizes: {scene type: size of each cause in per cent of the column}"""
+    fig, ax = plt.subplots(figsize=(7.5, 4.4))
+    y = np.arange(len(labels))[::-1]
+    for k, ((name, v), color) in enumerate(zip(sizes.items(), (BLUE, ORANGE))):
+        at = y + 0.19 - 0.38 * k
+        ax.barh(at, v, 0.34, color=color, label=name)
+        for a, q in zip(at, v):
+            ax.text(q + 0.25, a, f"{q:.1f}", va="center", fontsize=8, color=GREY)
+    ax.set_yticks(y, labels)
+    ax.grid(axis="y", visible=False)
+    ax.set(xlabel="Typical effect on the CO column (%)", title="What each cause does to the answer")
+    ax.legend(loc="lower right")
+    fig.tight_layout()
+    return fig
