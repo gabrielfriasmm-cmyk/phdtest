@@ -159,3 +159,16 @@ def test_fast_model_matches_the_full_one(setup):
         y_fast, K_fast = oe.run_model(fast.over(s.ps, sza), x, s.secant)
         assert np.abs(y_fast - y).max() < 0.1 * 2e-5
         assert np.linalg.norm(K_fast[:, :20] - K[:, :20]) < 0.02 * np.linalg.norm(K[:, :20])
+
+
+def test_ammonia_index_finds_ammonia_that_we_put_in():
+    from co_retrieval import other_gases as og
+    d = og.load()
+    k = og.ammonia_fingerprint(d["channels"])
+    assert d["channels"][np.argmax(k)] == 965.5
+    learn, test, _ = og.split(d, "amazon 20240911 day")
+    normal = og.usual(d["bt"][learn])
+    before = og.index(d["bt"][test], normal, k)
+    after = og.index(d["bt"][test] - 1.0 * k, normal, k)        # 1 K of extra absorption
+    assert abs(np.median(before)) < 0.5
+    assert np.median(after - before) > 2

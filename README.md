@@ -11,6 +11,7 @@ Turns an infrared satellite spectrum (IASI, 2143 to 2181 cm⁻¹) into a carbon 
 5. [Part 5: how wrong can we be?](notebooks/error_budget.ipynb), a full error budget
 6. [Part 6: catching clouds](notebooks/catching_clouds.ipynb), which keeps about four times as many spectra
 7. [Part 7: much faster](notebooks/much_faster.ipynb), with the same physics and the same answers
+8. [Part 8: a first look at other gases](notebooks/other_gases.ipynb): ammonia shows up over the Amazon by day, formic acid does not
 
 > **Part 1 uses simulated data.** The absorption lines are real (HITRAN2020). The atmospheres and "measurements" are invented, and the same physics makes and inverts them. The scores are therefore optimistic and say nothing yet about real IASI data.
 
@@ -72,7 +73,8 @@ The first run downloads about 90 MB of line data and builds a table, which takes
 8. `co_retrieval/two_beliefs.py`: "normal air" and "smoke" priors, and the emissivity tilt
 9. `co_retrieval/error_budget.py`: mistakes made on purpose, to see what they do
 10. `co_retrieval/fast_forward.py`: the same physics at far fewer wavenumbers
+11. `co_retrieval/other_gases.py`: an index that looks for ammonia
 
 ## Data sources
 
-`sample/amazon_2024-09-05.npz` is rebuilt by `tools/build_sample.py` from: IASI spectra in the [NOAA-NASA Joint Archive](https://psl.noaa.gov/data/nnja_obs/) (Frolov et al., 2026, [doi:10.1175/BAMS-D-25-0157.1](https://doi.org/10.1175/BAMS-D-25-0157.1), CC BY 4.0, subset extracted here), the NOAA GDAS analysis, and TROPOMI CO (contains modified Copernicus Sentinel data, 2024 to 2026). The `day_*.npz` files and `smoke_202610.npz` (a random 1,200 scenes with TROPOMI above 4e18 and a NUCAPS match, from four days run with `--smoke`) come from `tools/build_days.py`, which adds NOAA's NUCAPS product from [NOAA open data](https://registry.opendata.aws/noaa-jpss/). The `allsky_*` files come from `tools/build_days.py --allsky`. The `amazon_day_*`, `amazon_night_*` and `africa_*` files come from `tools/build_pairs.py`. HITRAN2020 line data and the MT_CKD water vapour continuum (AER) are downloaded at run time.
+`sample/amazon_2024-09-05.npz` is rebuilt by `tools/build_sample.py` from: IASI spectra in the [NOAA-NASA Joint Archive](https://psl.noaa.gov/data/nnja_obs/) (Frolov et al., 2026, [doi:10.1175/BAMS-D-25-0157.1](https://doi.org/10.1175/BAMS-D-25-0157.1), CC BY 4.0, subset extracted here), the NOAA GDAS analysis, and TROPOMI CO (contains modified Copernicus Sentinel data, 2024 to 2026). The `day_*.npz` files and `smoke_202610.npz` (a random 1,200 scenes with TROPOMI above 4e18 and a NUCAPS match, from four days run with `--smoke`) come from `tools/build_days.py`, which adds NOAA's NUCAPS product from [NOAA open data](https://registry.opendata.aws/noaa-jpss/). The `allsky_*` files come from `tools/build_days.py --allsky`. The `amazon_day_*`, `amazon_night_*` and `africa_*` files come from `tools/build_pairs.py`, and so does `other_gases.npz` (run with `--allsky --wide`, clear land scenes only, seven dates joined). HITRAN2020 line data and the MT_CKD water vapour continuum (AER) are downloaded at run time.

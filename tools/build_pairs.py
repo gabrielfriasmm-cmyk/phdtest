@@ -4,8 +4,9 @@ For each date D this writes REGION_day_D.npz (about 09:30 local time on D, groun
 REGION_night_D.npz (about 21:30 local time, ground cooled). Both are compared with the same
 TROPOMI afternoon in between. Sources as in build_sample.py.
 
-Usage: python tools/build_pairs.py WORKDIR [--allsky] REGION YYYYMMDD [YYYYMMDD ...]
+Usage: python tools/build_pairs.py WORKDIR [--allsky] [--wide] REGION YYYYMMDD [YYYYMMDD ...]
 REGION is amazon or africa. --allsky keeps cloudy scenes, and writes how uneven each one is.
+--wide also stores the channels from 780 to 1250 cm-1, as brightness temperatures (for other gases).
 About 4 GB is downloaded per date.
 """
 import datetime as dt
@@ -23,6 +24,7 @@ from co_retrieval.forward import brightness_temperature
 # and the UTC hours in which TROPOMI orbits over the region start
 REGIONS = {"amazon": ((-35, 5, -80, -30), 12, 24, (14, 18)),
            "africa": ((-25, 2, 11, 36), 6, 18, (9, 12))}
+WIDE = []                                # filled with the --wide channel list
 MAX_SPECTRA = {False: 2000, True: 4000}
 
 
@@ -69,6 +71,10 @@ def spectra(work, box, cycle, by_day, all_sky):
     k = (all_sky | ((bt - met["Ts"] > -5) & (bt - met["Ts"] < (15 if by_day else 5)))) & (met["ps"] > 700)
     out = {"lat": geo[:, 0], "lon": geo[:, 1], "vza": geo[:, 2], "sza": geo[:, 3], "said": geo[:, 4],
            "hours": time, "radiance": rad[:, band], "window_bt": bt, **met}
+    if "--wide" in sys.argv:
+        wide = (nu > 780) & (nu < 1250)
+        out["wide_bt"] = brightness_temperature(np.maximum(rad[:, wide], 1e-9), nu[wide])
+        WIDE[:] = list(nu[wide])
     if all_sky:
         out["uneven"] = uneven[good]
     print("weather weight of later analysis %.2f, clear %d" % (later, k.sum()), flush=True)
@@ -90,7 +96,8 @@ def one_date(work, region, day, all_sky):
         k = np.where(np.isfinite(d["tropomi"]))[0]
         k = np.sort(np.random.default_rng(0).choice(k, min(MAX_SPECTRA[all_sky], len(k)), replace=False))
         small = {q: v[k].astype("f8" if q in ("hours", "tropomi") else "f4") for q, v in d.items()}
-        np.savez_compressed(work / f"{region}_{name}_{day:%Y%m%d}.npz", channels=channels, **small)
+        np.savez_compressed(work / f"{region}_{name}_{day:%Y%m%d}.npz", channels=channels, **small,
+                            **({"wide_channels": np.array(WIDE)} if WIDE else {}))
         print(day, name, len(k), "above 4e18:", (d["tropomi"][k] > 4e18).sum(), flush=True)
 
 

@@ -235,3 +235,21 @@ def against_contrast(centres, groups):
            title="Heavy smoke: the warmer the ground, the better the answer")
     ax.legend(loc="lower right")
     return fig
+
+
+def channel_ranking(channels, score, special):
+    """One bar per channel. special: {channel: name}"""
+    fig, ax = plt.subplots(figsize=(8.5, 3.6))
+    x = np.arange(len(channels))
+    marked = np.isin(channels, list(special))
+    ax.bar(x[~marked], score[~marked], color="#c4ccd6", width=0.7)
+    ax.bar(x[marked], score[marked], color=ORANGE, width=0.7)
+    for c, name in special.items():
+        i = int(np.where(channels == c)[0][0])
+        ax.text(i, max(score[i], 0) + 0.01, name, ha="center", fontsize=9, color=INK)
+    ax.axhline(0, color="#999999", lw=1)
+    ax.set_xticks(x[::6], [f"{c:.0f}" for c in channels[::6]])
+    ax.grid(axis="x", visible=False)
+    ax.set(xlabel="Channel (cm$^{-1}$)", ylabel="Correlation with CO in smoke",
+           title="Extra absorption that grows with smoke, channel by channel")
+    return fig
