@@ -3,7 +3,8 @@
 Same sources and cloud screen as build_sample.py, plus NUCAPS: NOAA's own operational
 retrieval from CrIS, an infrared sounder like IASI (s3://noaa-nesdis-n20-pds).
 
-Usage: python tools/build_days.py WORKDIR [--smoke] YYYYMMDD [YYYYMMDD ...]
+Usage: python tools/build_days.py WORKDIR [--smoke | --allsky] YYYYMMDD [YYYYMMDD ...]
+--allsky keeps cloudy scenes too, and writes how uneven each one is.
 --smoke keeps only scenes where TROPOMI sees more than 3.5e18 molecules per cm2.
 About 9 GB is downloaded per day and deleted again.
 """
@@ -42,7 +43,7 @@ def hours(t):
     return (t - dt.datetime(2020, 1, 1)).total_seconds() / 3600
 
 
-def iasi_cycle(work, day, cycle):
+def iasi_cycle(work, day, cycle, all_sky=False):
     url = (f"https://noaa-reanalyses-pds.s3.amazonaws.com/observations/reanalysis/iasi/mtiasi/"
            f"{day:%Y/%m}/bufr/gdas.{day:%Y%m%d}.t{cycle:02d}z.mtiasi.tm00.bufr_d")
     path = bs.fetch(url, work / f"iasi.{cycle:02d}")
@@ -64,17 +65,20 @@ def iasi_cycle(work, day, cycle):
     weight = avhrr[:, :, 0] / avhrr[:, :, 0].sum(1, keepdims=True)
     mean, spread = np.nan_to_num(avhrr[:, :, 9]), np.nan_to_num(avhrr[:, :, 10])
     average = (weight * mean).sum(1)
-    good &= np.sqrt((weight * (spread ** 2 + (mean - average[:, None]) ** 2)).sum(1)) < 0.006 * average
+    uneven = np.sqrt((weight * (spread ** 2 + (mean - average[:, None]) ** 2)).sum(1)) / average
+    good &= np.isfinite(uneven) if all_sky else uneven < 0.006
     geo, rad = geo[good], rad[good]
     met = bs.weather_at(fields, geo[:, 0], geo[:, 1])
     bt = brightness_temperature(rad[:, window], nu[window]).max(1)
-    k = (np.abs(bt - met["Ts"]) < 5) & (met["ps"] > 700)
+    k = (all_sky | (np.abs(bt - met["Ts"]) < 5)) & (met["ps"] > 700)
     time = np.array([hours(dt.datetime(day.year, day.month, int(d), int(h), int(m)))
                      if d == day.day else
                      hours(dt.datetime.combine(day - dt.timedelta(1), dt.time(int(h), int(m))))
                      for d, h, m in geo[:, 5:8]])
     out = {"lat": geo[:, 0], "lon": geo[:, 1], "vza": geo[:, 2], "said": geo[:, 4], "hours": time,
            "radiance": rad[:, band], "window_bt": bt, **met}
+    if all_sky:
+        out["uneven"] = uneven[good]
     print(day, cycle, "clear:", k.sum(), flush=True)
     return nu[band], {q: v[k] for q, v in out.items()}
 
@@ -132,9 +136,9 @@ def nearby(points, d, radius_km, max_hours, need, column=3):
     return out
 
 
-def one_day(work, day, smoke_only=False):
+def one_day(work, day, kind="day"):
     rng = np.random.default_rng(int(f"{day:%Y%m%d}"))
-    cycles = [iasi_cycle(work, day, c) for c in (0, 6, 12, 18)]
+    cycles = [iasi_cycle(work, day, c, kind == "allsky") for c in (0, 6, 12, 18)]
     channels = cycles[0][0]
     d = {q: np.concatenate([c[1][q] for c in cycles]) for q in cycles[0][1]}
     orbits = []
@@ -159,11 +163,11 @@ def one_day(work, day, smoke_only=False):
                 data.append(block)
         pts = np.vstack([b for b in data if b is not None])
         d["nucaps"], d["nucaps_dofs"] = (nearby(pts, d, 50, 8, 1, c) for c in (3, 4))
-    k = np.where(np.isfinite(d["tropomi"]) & (d["tropomi"] > (3.5e18 if smoke_only else 0)))[0]
+    k = np.where(np.isfinite(d["tropomi"]) & (d["tropomi"] > (3.5e18 if kind == "smoke" else 0)))[0]
     print(day, "with TROPOMI:", len(k), "with NUCAPS too:", np.isfinite(d["nucaps"][k]).sum())
     k = np.sort(rng.choice(k, min(MAX_PER_DAY, len(k)), replace=False))
     small = {q: v[k].astype("f8" if q in ("hours", "tropomi", "nucaps") else "f4") for q, v in d.items()}
-    np.savez_compressed(work / f"{'smoke' if smoke_only else 'day'}_{day:%Y%m%d}.npz", channels=channels, **small)
+    np.savez_compressed(work / f"{kind}_{day:%Y%m%d}.npz", channels=channels, **small)
 
 
 def _try(function, job):
@@ -176,6 +180,6 @@ def _try(function, job):
 if __name__ == "__main__":
     folder = pathlib.Path(sys.argv[1])
     folder.mkdir(parents=True, exist_ok=True)
-    smoke = "--smoke" in sys.argv
-    for text in (a for a in sys.argv[2:] if a != "--smoke"):
-        one_day(folder, dt.datetime.strptime(text, "%Y%m%d").date(), smoke)
+    kind = "smoke" if "--smoke" in sys.argv else "allsky" if "--allsky" in sys.argv else "day"
+    for text in (a for a in sys.argv[2:] if not a.startswith("--")):
+        one_day(folder, dt.datetime.strptime(text, "%Y%m%d").date(), kind)

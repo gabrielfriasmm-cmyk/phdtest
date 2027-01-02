@@ -138,3 +138,11 @@ def retrieve_many(data, scenes, guesses=None, familiar=None, two=False):
              None if guesses is None else familiar[b], two)
             for b in np.array_split(np.arange(len(scenes)), 40)]
     return _run_parallel(_retrieve, jobs)
+
+
+def trustworthy(scenes, results, max_chi2=1.0, max_cooling=5.0):
+    """Quality flag that needs no cloud camera. An answer passes if it converged, fits the
+    spectrum, and did not need a ground temperature far from the forecast. A cloud hides
+    the warm ground, so the retrieval "explains" it with ground that is much too cold."""
+    return np.array([r.converged and r.chi2 < max_chi2 and abs(r.x[-1] - s.Ts_met) < max_cooling
+                     for s, r in zip(scenes, results)])

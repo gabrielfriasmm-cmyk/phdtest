@@ -131,3 +131,17 @@ def test_mistakes_made_on_purpose_do_what_they_say(setup):
     assert np.abs(same - y).max() < 0.1 * 2e-5
     warmer = brightness_temperature(eb.add_offset(model.channels, y, 0.2), model.channels)
     assert np.allclose(warmer - brightness_temperature(y, model.channels), 0.2, atol=0.01)
+
+
+def test_quality_flag_stops_a_thick_cloud_and_passes_clear_sky(setup):
+    from co_retrieval import error_budget as eb
+    from co_retrieval.two_beliefs import retrieve_two
+    data, scenes, model = setup
+    some = scenes[:200:20]
+    for cover, passes in ((0.0, True), (0.6, False)):
+        results = []
+        for s in some:
+            y = model.over(s.ps).run(np.log(atm.CO_PRIOR), s.ln_h2o_met, s.T_met, s.Ts_met, s.secant)
+            y = eb.add_cloud(model, y, s, cover, top_hpa=400.0)
+            results.append(retrieve_two(model.over(s.ps), y, s))
+        assert (real_data.trustworthy(some, results) == passes).all()
