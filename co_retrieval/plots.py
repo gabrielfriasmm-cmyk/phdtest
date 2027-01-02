@@ -206,3 +206,18 @@ def causes(labels, sizes):
     ax.legend(loc="lower right")
     fig.tight_layout()
     return fig
+
+
+def chosen_wavenumbers(nu, fine, chosen, weights, channel):
+    """One channel: the fine spectrum under it, and the few points that stand for it."""
+    near = np.abs(nu - channel) < 1.0
+    picked = chosen[weights > 0]
+    fig, ax = plt.subplots(figsize=(8, 3.2))
+    ax.plot(nu[near], 1e3 * fine[near], color=BLUE, lw=1, label=f"All {near.sum()} fine points")
+    size = 20 + 300 * weights[weights > 0]
+    ax.scatter(nu[picked], 1e3 * fine[picked], s=size, color=ORANGE, zorder=3, edgecolor="white",
+               label=f"The {picked.size} chosen ones (bigger = more weight)")
+    ax.set(xlabel="Wavenumber (cm$^{-1}$)", ylabel="Radiance (mW)",
+           title=f"Channel {channel:.2f} cm$^{{-1}}$ before the instrument blurs it")
+    ax.legend(loc="upper left", bbox_to_anchor=(0, -0.2), ncol=2)
+    return fig

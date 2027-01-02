@@ -12,6 +12,7 @@ import numpy as np
 
 from . import atmosphere as atm
 from .forward import NOISE
+from .fast_forward import FastForward
 from .hybrid import hybrid_retrieve
 from .oe import retrieve
 from .real_forward import RealForward
@@ -67,11 +68,11 @@ def _run_parallel(work, jobs):
 _models = {}
 
 
-def _model(channels):
+def _model(channels, fast=False):
     """Each worker process loads the big table once."""
-    key = tuple(channels)
+    key = (fast, *channels)
     if key not in _models:
-        _models[key] = RealForward(channels)
+        _models[key] = (FastForward if fast else RealForward)(channels)
     return _models[key]
 
 
@@ -109,8 +110,8 @@ def simulate_training(data, n, seed=1, smoke=0.0):
 
 # ---------- run a retrieval on many spectra ----------
 def _retrieve(job):
-    channels, scenes, Y, guesses, familiar, two = job
-    model, out = _model(channels), []
+    channels, scenes, Y, guesses, familiar, two, fast = job
+    model, out = _model(channels, fast), []
     for i, (s, y) in enumerate(zip(scenes, Y)):
         here = model.over(s.ps, s.sza)
         if guesses is None:
@@ -129,13 +130,14 @@ def _retrieve(job):
     return out
 
 
-def retrieve_many(data, scenes, guesses=None, familiar=None, two=False):
+def retrieve_many(data, scenes, guesses=None, familiar=None, two=False, fast=False):
     """Full optimal estimation, or the hybrid when first guesses are given.
-    two=True uses both beliefs, "normal air" and "smoke" (see two_beliefs.py)."""
-    _model(data["channels"])
+    two=True uses both beliefs, "normal air" and "smoke" (see two_beliefs.py).
+    fast=True computes only the wavenumbers that matter (see fast_forward.py)."""
+    _model(data["channels"], fast)
     jobs = [(data["channels"], [scenes[i] for i in b], data["radiance"][b],
              None if guesses is None else guesses[b],
-             None if guesses is None else familiar[b], two)
+             None if guesses is None else familiar[b], two, fast)
             for b in np.array_split(np.arange(len(scenes)), 40)]
     return _run_parallel(_retrieve, jobs)
 

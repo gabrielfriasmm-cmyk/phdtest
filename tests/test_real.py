@@ -145,3 +145,17 @@ def test_quality_flag_stops_a_thick_cloud_and_passes_clear_sky(setup):
             y = eb.add_cloud(model, y, s, cover, top_hpa=400.0)
             results.append(retrieve_two(model.over(s.ps), y, s))
         assert (real_data.trustworthy(some, results) == passes).all()
+
+
+def test_fast_model_matches_the_full_one(setup):
+    """Weather, angles and CO that were not used to choose the wavenumbers."""
+    data, scenes, model = setup
+    fast = real_data._model(data["channels"], fast=True)
+    assert fast.nu.size < 500
+    for s, sza in zip(scenes[::200], [None, 30.0] * 5):
+        x, _ = oe.prior(s)
+        x[:20] += np.log(2.0) * (atm.P > 600)
+        y, K = oe.run_model(model.over(s.ps, sza), x, s.secant)
+        y_fast, K_fast = oe.run_model(fast.over(s.ps, sza), x, s.secant)
+        assert np.abs(y_fast - y).max() < 0.1 * 2e-5
+        assert np.linalg.norm(K_fast[:, :20] - K[:, :20]) < 0.02 * np.linalg.norm(K[:, :20])

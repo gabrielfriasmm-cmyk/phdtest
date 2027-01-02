@@ -84,7 +84,7 @@ class WrongModel:
 
     def __init__(self, model, **errors):
         self.errors = {**NOTHING, **errors}
-        self.channels, self.ils = model.channels, model.ils
+        self.channels, self.ils, self.nu = model.channels, model.ils, model.nu
         self.table = _WrongTable(model.table, self.errors)
         if self.errors["blur"]:
             self.ils = instrument_matrix(model.channels, 0.5 * (1 + self.errors["blur"]))

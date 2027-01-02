@@ -36,20 +36,21 @@ def instrument_matrix(channels=CHANNELS, fwhm=0.5):
 
 
 def radiative_transfer(tau, dtau_dT, dtau_dlnco, dtau_dlnh2o, T, Ts, emissivity, ils,
-                       jacobian, sun=None, sun_path=1.0):
+                       jacobian, sun=None, sun_path=1.0, nu=NU_FINE):
     """Follow the light from the ground to space, then blur it to the instrument.
 
     tau: optical depth for (gas group, layer, wavenumber). The next three arguments
     say how the total optical depth reacts to temperature, ln(CO) and ln(H2O).
     sun: sunlight reaching the top of the air, as the radiance a perfectly white ground
-    would reflect (None at night). sun_path: its slant path divided by the satellite's."""
+    would reflect (None at night). sun_path: its slant path divided by the satellite's.
+    nu: the wavenumbers to compute."""
     n = T.size
     tr = np.exp(-tau.sum(0))                                     # layer transmittance
-    B = planck(NU_FINE, T[:, None]).astype("f4")
-    Bs = planck(NU_FINE, Ts).astype("f4")
+    B = planck(nu, T[:, None]).astype("f4")
+    Bs = planck(nu, Ts).astype("f4")
 
     # Going down: emission by the air that reaches the ground
-    down = np.zeros((n + 1, NU_FINE.size), "f4")                 # down[n] = space = 0
+    down = np.zeros((n + 1, nu.size), "f4")                 # down[n] = space = 0
     for i in range(n - 1, -1, -1):
         down[i] = down[i + 1] * tr[i] + B[i] * (1 - tr[i])
     # Going up: surface emission + reflected air emission, then layer by layer
@@ -80,8 +81,8 @@ def radiative_transfer(tau, dtau_dT, dtau_dlnco, dtau_dlnh2o, T, Ts, emissivity,
     K = np.empty((ils.shape[0], 3 * n + 1))
     K[:, :n] = ils @ (d_tau * dtau_dlnco).T
     K[:, n:2 * n] = ils @ (d_tau * dtau_dlnh2o).T
-    K[:, 2 * n:3 * n] = ils @ (d_tau * dtau_dT + d_B * planck_dT(NU_FINE, T[:, None])).T
-    K[:, -1] = ils @ (emissivity * above[0] * planck_dT(NU_FINE, Ts))
+    K[:, 2 * n:3 * n] = ils @ (d_tau * dtau_dT + d_B * planck_dT(nu, T[:, None])).T
+    K[:, -1] = ils @ (emissivity * above[0] * planck_dT(nu, Ts))
     return y, K
 
 

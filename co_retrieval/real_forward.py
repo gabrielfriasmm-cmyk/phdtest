@@ -95,6 +95,7 @@ class RealForward:
                 np.save(path, np.stack(list(pool.map(_table_for_layer, range(N + 1))), axis=1))
         self.table = np.load(path)
         self.channels = np.asarray(channels, float)
+        self.nu = NU_FINE
         self.ils = instrument_matrix(self.channels)
 
     def over(self, surface_pressure, sza=None):
@@ -136,10 +137,10 @@ class Column:
         dtau_dT = ((hi - lo) / 10.0 * amount).sum(0)
         sun, sun_path = None, 1.0
         if self.cos_sun is not None:
-            sun = planck(NU_FINE, SUN_T) * SUN_SOLID_ANGLE / np.pi * self.cos_sun
+            sun = planck(self.model.nu, SUN_T) * SUN_SOLID_ANGLE / np.pi * self.cos_sun
             sun_path = 1 / self.cos_sun / secant
         out = radiative_transfer(tau, dtau_dT, tau[0], tau[1] + 2 * tau[3], T, Ts, emissivity,
-                                 self.model.ils, jacobian, sun, sun_path)
+                                 self.model.ils, jacobian, sun, sun_path, self.model.nu)
         if not jacobian:
             return out
         y, K = out                                     # drop the fixed top layer from K
