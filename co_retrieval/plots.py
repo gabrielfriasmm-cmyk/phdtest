@@ -221,3 +221,17 @@ def chosen_wavenumbers(nu, fine, chosen, weights, channel):
            title=f"Channel {channel:.2f} cm$^{{-1}}$ before the instrument blurs it")
     ax.legend(loc="upper left", bbox_to_anchor=(0, -0.2), ncol=2)
     return fig
+
+
+def against_contrast(centres, groups):
+    """groups: {label: median column / TROPOMI per bin, NaN where there are too few}"""
+    fig, ax = plt.subplots(figsize=(7, 3.8))
+    ax.axhline(1, color="#999999", lw=1, ls="--")
+    ax.axvline(0, color="#999999", lw=1)
+    for (name, v), color in zip(groups.items(), (BLUE, ORANGE)):
+        ok = np.isfinite(v)
+        ax.plot(np.asarray(centres)[ok], np.asarray(v)[ok], color=color, marker="o", label=name)
+    ax.set(xlabel="Ground minus lowest air (K)", ylabel="Our column / TROPOMI", ylim=(0.4, 1.15),
+           title="Heavy smoke: the warmer the ground, the better the answer")
+    ax.legend(loc="lower right")
+    return fig

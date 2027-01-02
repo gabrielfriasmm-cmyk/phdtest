@@ -142,9 +142,14 @@ def retrieve_many(data, scenes, guesses=None, familiar=None, two=False, fast=Fal
     return _run_parallel(_retrieve, jobs)
 
 
-def trustworthy(scenes, results, max_chi2=1.0, max_cooling=5.0):
+def trustworthy(scenes, results, max_chi2=1.0, max_cooling=5.0, max_warming=5.0,
+                max_warming_by_day=15.0):
     """Quality flag that needs no cloud camera. An answer passes if it converged, fits the
     spectrum, and did not need a ground temperature far from the forecast. A cloud hides
-    the warm ground, so the retrieval "explains" it with ground that is much too cold."""
-    return np.array([r.converged and r.chi2 < max_chi2 and abs(r.x[-1] - s.Ts_met) < max_cooling
-                     for s, r in zip(scenes, results)])
+    the warm ground, so the retrieval "explains" it with ground that is much too cold.
+    In sunshine real ground is often warmer than the forecast, which is no sign of cloud."""
+    def passes(s, r):
+        warmer = r.x[-1] - s.Ts_met
+        limit = max_warming if s.sza is None else max_warming_by_day
+        return r.converged and r.chi2 < max_chi2 and -max_cooling < warmer < limit
+    return np.array([passes(s, r) for s, r in zip(scenes, results)])
