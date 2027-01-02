@@ -3,7 +3,8 @@
 Same sources and cloud screen as build_sample.py, plus NUCAPS: NOAA's own operational
 retrieval from CrIS, an infrared sounder like IASI (s3://noaa-nesdis-n20-pds).
 
-Usage: python tools/build_days.py WORKDIR YYYYMMDD [YYYYMMDD ...]
+Usage: python tools/build_days.py WORKDIR [--smoke] YYYYMMDD [YYYYMMDD ...]
+--smoke keeps only scenes where TROPOMI sees more than 3.5e18 molecules per cm2.
 About 9 GB is downloaded per day and deleted again.
 """
 import datetime as dt
@@ -87,11 +88,15 @@ def tropomi_orbit(job):
         la, lo, c = (p[v][0] for v in ("latitude", "longitude",
                                        "carbonmonoxide_total_column_corrected"))
         qa = p["qa_value"][0] * 0.01
+        extra = p["SUPPORT_DATA/DETAILED_RESULTS"]
+        height, tau = (extra[v][0] for v in ("height_scattering_layer",
+                                             "scattering_optical_thickness_SWIR"))
     path.unlink()
     k = (np.abs(la) < LAT + 1) & (qa >= 0.5) & (c < 1e3)
     t0, t1 = (hours(dt.datetime.strptime(s, "%Y%m%dT%H%M%S"))
               for s in re.search(r"CO_____(\w{15})_(\w{15})", key).groups())
-    return np.c_[la[k], lo[k], np.full(k.sum(), (t0 + t1) / 2), c[k] * 6.02214e19].astype("f8")
+    return np.c_[la[k], lo[k], np.full(k.sum(), (t0 + t1) / 2), c[k] * 6.02214e19,
+                 height[k], tau[k]].astype("f8")
 
 
 def nucaps_file(job):
@@ -127,7 +132,7 @@ def nearby(points, d, radius_km, max_hours, need, column=3):
     return out
 
 
-def one_day(work, day):
+def one_day(work, day, smoke_only=False):
     rng = np.random.default_rng(int(f"{day:%Y%m%d}"))
     cycles = [iasi_cycle(work, day, c) for c in (0, 6, 12, 18)]
     channels = cycles[0][0]
@@ -141,7 +146,10 @@ def one_day(work, day):
                 if d["hours"].min() - 12 < t < d["hours"].max() + 12:
                     orbits.append((work, key))
     with ProcessPoolExecutor(4) as pool:
-        d["tropomi"] = nearby(np.vstack(list(pool.map(tropomi_orbit, orbits))), d, 25, 12, 10)
+        points = np.vstack(list(pool.map(tropomi_orbit, orbits)))
+    # column, height of the scattering layer (m) and its optical thickness
+    for c, q in ((3, "tropomi"), (4, "layer_height"), (5, "layer_tau")):
+        d[q] = nearby(points, d, 25, 12, 10, c)
     d["nucaps"], d["nucaps_dofs"] = np.full((2, len(d["lat"])), np.nan)
     files = listing(NUCAPS, f"NUCAPS-EDR/{day:%Y/%m/%d}/")
     if files:
@@ -151,11 +159,11 @@ def one_day(work, day):
                 data.append(block)
         pts = np.vstack([b for b in data if b is not None])
         d["nucaps"], d["nucaps_dofs"] = (nearby(pts, d, 50, 8, 1, c) for c in (3, 4))
-    k = np.where(np.isfinite(d["tropomi"]))[0]
+    k = np.where(np.isfinite(d["tropomi"]) & (d["tropomi"] > (3.5e18 if smoke_only else 0)))[0]
     print(day, "with TROPOMI:", len(k), "with NUCAPS too:", np.isfinite(d["nucaps"][k]).sum())
     k = np.sort(rng.choice(k, min(MAX_PER_DAY, len(k)), replace=False))
     small = {q: v[k].astype("f8" if q in ("hours", "tropomi", "nucaps") else "f4") for q, v in d.items()}
-    np.savez_compressed(work / f"day_{day:%Y%m%d}.npz", channels=channels, **small)
+    np.savez_compressed(work / f"{'smoke' if smoke_only else 'day'}_{day:%Y%m%d}.npz", channels=channels, **small)
 
 
 def _try(function, job):
@@ -168,5 +176,6 @@ def _try(function, job):
 if __name__ == "__main__":
     folder = pathlib.Path(sys.argv[1])
     folder.mkdir(parents=True, exist_ok=True)
-    for text in sys.argv[2:]:
-        one_day(folder, dt.datetime.strptime(text, "%Y%m%d").date())
+    smoke = "--smoke" in sys.argv
+    for text in (a for a in sys.argv[2:] if a != "--smoke"):
+        one_day(folder, dt.datetime.strptime(text, "%Y%m%d").date(), smoke)
